@@ -77,11 +77,11 @@ const mileage=cleanNumber(km);if(mileage&&mileage>=0&&mileage<2000000)set('milea
 let co=valueAfter(/(?:co\s*[₂2]?|co2)[^:\n]{0,55}(?:emission(?:en)?|ausstoß|ausstoss|emissions?)?/i,/([0-9]{1,3}(?:[.,][0-9])?)\s*(?:g\s*\/\s*km)?/i,3);
 if(co===null){const m=t.match(/(?:co\s*[₂2]?[- ]*(?:emission(?:en)?|ausstoß|ausstoss))[^0-9]{0,100}([0-9]{1,3})\s*g\s*\/?\s*km/i);if(m)co=m[1]}
 const co2=cleanNumber(co);if(co2!==null&&co2>=0&&co2<1000)set('co2',co2);
-let pw=t.match(/(?:leistung|motorleistung|power)[^0-9]{0,30}([0-9]{2,4})\s*(ps|hp|bhp|kw)\\b/i)||t.match(/\b([0-9]{2,4})\s*(ps|hp|bhp|kw)\\b/i);
+let pw=t.match(/(?:leistung|motorleistung|power)[^0-9]{0,30}([0-9]{2,4})\s*(ps|hp|bhp|kw)\b/i)||t.match(/\b([0-9]{2,4})\s*(ps|hp|bhp|kw)\b/i);
 if(pw){let n=Number(pw[1]);if(/kw/i.test(pw[2]))n=Math.round(n*1.35962);set('power',n)}
-let cc=t.match(/(?:hubraum|zylinderinhalt|engine capacity)[^0-9]{0,30}([0-9. ]{3,})\s*(?:cm³|cm3|ccm|cc)\\b/i);if(cc)set('engineCC',cleanNumber(cc[1]));
+let cc=t.match(/(?:hubraum|zylinderinhalt|engine capacity)[^0-9]{0,30}([0-9. ]{3,})\s*(?:cm³|cm3|ccm|cc)\b/i);if(cc)set('engineCC',cleanNumber(cc[1]));
 let kg=t.match(/(?:leergewicht|eigengewicht|unladen weight)[^0-9]{0,30}([0-9. ]{3,})\s*kg\b/i);if(kg)set('weight',cleanNumber(kg[1]));
-let tr=t.match(/\b(automatik|schaltgetriebe|manuell|automatic|manual|dsg|dct|cvt)\\b/i);if(tr)set('transmission',/automatik|automatic|dsg|dct|cvt/i.test(tr[1])?'Automaat':'Handgeschakeld');
+let tr=t.match(/\b(automatik|schaltgetriebe|manuell|automatic|manual|dsg|dct|cvt)\b/i);if(tr)set('transmission',/automatik|automatic|dsg|dct|cvt/i.test(tr[1])?'Automaat':'Handgeschakeld');
 // First registration: supports MM/YYYY, MM.YYYY, and DD.MM.YYYY formats.
 let dateText=valueAfter(/(?:erstzulassung|erst\.?\s*zulassung|zulassung|first\s*registration|registration|ez\b)/i,/((?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2}|(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2})/i,2);
 if(!dateText){const m=t.match(/(?:erstzulassung|erst\.?\s*zulassung|zulassung)[^\n]{0,45}?((?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2})/i);if(m)dateText=m[1]}
