@@ -111,7 +111,7 @@ document.getElementById('parseBtn').addEventListener('click',async()=>{
     const value=apiData[key];
     if(value!==null&&value!==undefined&&value!==''&&document.getElementById(id)){
      const input=document.getElementById(id);
-     if(!input.value||id==='make'||id==='model'||id==='fuel')input.value=value;
+     input.value=value;
      if(!found.includes(id))found.push(id);
     }
    }
