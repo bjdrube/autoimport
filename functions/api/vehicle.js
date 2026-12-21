@@ -23,9 +23,9 @@ function walk(value, out, depth=0) {
     }
   }
 }
-function number(v){ if(typeof v==="number") return v; let s=String(v).replace(/[^0-9,.-]/g,""); if(/,\\d{1,2}$/.test(s)) s=s.replace(/\\./g,"").replace(",","."); else s=s.replace(/\\./g,""); const n=Number(s); return Number.isFinite(n)&&n>0?n:null; }
+function number(v){ if(typeof v==="number") return v; let s=String(v).replace(/[^0-9,.-]/g,""); if(/,\d{1,2}$/.test(s)) s=s.replace(/\./g,"").replace(",","."); else s=s.replace(/\./g,""); const n=Number(s); return Number.isFinite(n)&&n>0?n:null; }
 function normalDate(v){ const s=String(v); if(/^\d{4}$/.test(s)) return s+"-01-01"; if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10); const m=s.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); return m?m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0"):null; }
-function meta(html,name){ const tags=html.match(/<meta\\b[^>]*>/gi)||[]; for(const tag of tags){const n=tag.match(/(?:property|name)=["']([^"']+)["']/i);const v=tag.match(/content=["']([^"']*)["']/i);if(n&&v&&n[1].toLowerCase()===name.toLowerCase())return clean(v[1]);}return null;}
+function meta(html,name){ const tags=html.match(/<meta\b[^>]*>/gi)||[]; for(const tag of tags){const n=tag.match(/(?:property|name)=["']([^"']+)["']/i);const v=tag.match(/content=["']([^"']*)["']/i);if(n&&v&&n[1].toLowerCase()===name.toLowerCase())return clean(v[1]);}return null;}
 function extract(html){
  const out={make:null,model:null,fuel:null,firstReg:null,mileage:null,co2:null,price:null,title:null};
  const scripts=[...html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
@@ -36,7 +36,7 @@ function extract(html){
  const desc=meta(html,"og:description")||meta(html,"description")||"";
  const combined=[out.title,desc].filter(Boolean).join(" ");
  if(!out.make){const m=combined.match(/\b(BMW|Mercedes[- ]?Benz|Audi|Volkswagen|VW|Porsche|Opel|Ford|Volvo|Skoda|Škoda|Seat|Cupra|Toyota|Tesla|Peugeot|Renault|Mazda|Kia|Hyundai|Mini|Land Rover|Jaguar|Fiat|Dacia|Nissan|Honda)\b/i);if(m)out.make=m[0]}
- if(!out.model && out.title && out.make){const i=out.title.toLowerCase().indexOf(out.make.toLowerCase());const t=(i>=0?out.title.slice(i+out.make.length):out.title).replace(/\\s*[|–-].*$/,"").trim();if(t)out.model=t.slice(0,90)}
+ if(!out.model && out.title && out.make){const i=out.title.toLowerCase().indexOf(out.make.toLowerCase());const t=(i>=0?out.title.slice(i+out.make.length):out.title).replace(/\s*[|–-].*$/,"").trim();if(t)out.model=t.slice(0,90)}
  const patterns=[["mileage",/(\d[\d. ]{2,})\s*km\b/i],["co2",/(?:co.?2|co₂)[^0-9]{0,12}(\d{2,3})\s*g\/?km/i]];
  for(const [key,re] of patterns){if(!out[key]){const m=combined.match(re);if(m)out[key]=number(m[1])}}
  if(!out.firstReg){const m=combined.match(/(?:EZ|Erstzulassung|registration)[^0-9]{0,12}(\d{1,2})[./-](\d{4})/i);if(m)out.firstReg=m[2]+"-"+m[1].padStart(2,"0")+"-01"}
