@@ -1,0 +1,4 @@
+name = "autoimportex-ad-reader"
+main = "index.js"
+compatibility_date = "2026-12-21"
+workers_dev = true
