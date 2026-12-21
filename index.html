@@ -136,21 +136,21 @@ document.getElementById('parseBtn').addEventListener('click',async()=>{
   const makeValue=document.getElementById('make').value.trim(), modelValue=document.getElementById('model').value.trim();
   if(firstDate&&makeValue&&modelValue){
    const year=Number(firstDate.slice(0,4));
-   document.getElementById('modelstatus').textContent='Model en bouwjaar worden gecontroleerd in de Europese RDW-typegoedkeuringsdatabase…';
+   document.getElementById('modelstatus').textContent='Model en bouwjaar worden vergeleken met Nederlandse voertuigen in het RDW-kentekenregister…';
    try{
     const check=await fetch('/api/model-info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({make:makeValue,model:modelValue,year})});
     const info=await check.json();
     const box=document.getElementById('modelstatus');
     if(check.ok){
-     const matches=(info.candidates||[]).slice(0,4).map(x=>[x.tradeName,x.manufacturerType].filter(Boolean).join(' – ')).filter(Boolean);
+     const matches=(info.candidates||[]).slice(0,5).map(x=>x.kenteken+' · '+x.handelsbenaming+' · '+(x.bouwjaar||'bouwjaar onbekend')+' · '+(x.cilinderinhoud?x.cilinderinhoud+' cc':'cilinderinhoud n.b.')+' · '+(x.massaLedigVoertuig?x.massaLedigVoertuig+' kg':'gewicht n.b.'));
      if(info.candidateCount>0){
-      box.textContent='RDW-typegoedkeuring: '+info.candidateCount+' mogelijke variant(en) gevonden'+(matches.length?': '+matches.join(' | '):'.')+'. '+info.note;
+      box.textContent='Vergelijkbare Nederlandse RDW-voertuigen ('+info.candidateCount+'): '+matches.join(' | ')+'. '+info.note;
       box.style.color='#8b5a00';
      }else{
-      box.textContent='RDW-typegoedkeuring: geen overeenkomst gevonden. '+info.note;
+      box.textContent='Geen vergelijkbaar Nederlands RDW-voertuig gevonden. '+info.note;
       box.style.color='#8b5a00';
      }
-    }else{box.textContent=info.error||'RDW-typegoedkeuringscontrole niet beschikbaar.'}
+    }else{box.textContent=info.error||'RDW-vergelijking niet beschikbaar.'}
    }catch(e){document.getElementById('modelstatus').textContent='Openbare modelcontrole is tijdelijk niet beschikbaar.'}
   }
   }else{
