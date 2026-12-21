@@ -47,6 +47,7 @@ main{padding:0 0 75px}.calculator{margin-top:-38px;position:relative;background:
 <section class="features" id="werkwijze"><div class="center"><h2>Van Duitse advertentie naar Nederlandse totaalprijs</h2><p>Een helder kostenoverzicht helpt je om aanbiedingen eerlijk te vergelijken en verrassingen achteraf te voorkomen.</p></div><div class="featuregrid"><article class="feature"><div class="ico">⌕</div><h3>Start met een advertentie</h3><p>Plak de advertentielink. Beschikbare voertuiggegevens worden automatisch overgenomen.</p></article><article class="feature"><div class="ico">€</div><h3>Bekijk alle kosten</h3><p>Tel BPM, registratie, transport, exportplaten en begeleiding bij elkaar op.</p></article><article class="feature"><div class="ico">✓</div><h3>Vraag hulp bij import</h3><p>Laat je vrijblijvend informeren over aankoop, transport en registratie in Nederland.</p></article></div></section></div></main>
 <footer><div class="wrap foot"><div><b>AutoImportex</b><br>Van Duitse droomauto naar Nederlands kenteken.</div><div>© <span id="year"></span> AutoImportex · <a href="mailto:info@autoimportex.nl">info@autoimportex.nl</a></div></div></footer>
 <script>
+const AUTOIMPORTEX_API_URL='https://api.autoimportex.nl/vehicle';
 const euro=n=>new Intl.NumberFormat('nl-NL',{style:'currency',currency:'EUR'}).format(Number(n)||0);
 const ids=['price','bpm','rdw','recycling','plates','export','transport','service','other'];
 document.getElementById('year').textContent=new Date().getFullYear();
@@ -86,7 +87,48 @@ if(!title){for(const b of brands){const pos=t.toLowerCase().indexOf(b.toLowerCas
 if(title){const brand=brands.find(b=>title.toLowerCase().startsWith(b.toLowerCase()));if(brand){set('make',brand);const model=title.slice(brand.length).replace(/^\s+/,'').split(/\s+(?:€|EUR)|[|;]/)[0].trim();if(model)set('model',model)}}
 return [...new Set(found)];
 }
-document.getElementById('parseBtn').addEventListener('click',async()=>{const s=document.getElementById('urlstatus');const b=document.getElementById('parseBtn');const link=document.getElementById('adurl').value.trim();const pasted=document.getElementById('adtext').value.trim();let raw=pasted;if(link){try{const u=new URL(link);if(!isSupportedListingUrl(u))throw new Error('Gebruik een geldige advertentielink van Mobile.de of AutoScout24.');fillVehicleFromUrl(u);if(!raw){b.disabled=true;b.textContent='Advertentie ophalen…';s.style.color='#667589';s.textContent='We proberen de advertentie automatisch uit te lezen…';try{const reader='https://r.jina.ai/'+u.protocol+'//'+u.host+u.pathname+u.search;const response=await fetch(reader,{headers:{'Accept':'text/plain','X-Return-Format':'markdown'}});if(!response.ok)throw new Error('De advertentiesite geeft geen uitleesbare gegevens terug.');raw=await response.text();if(!raw||raw.length<80)throw new Error('Er zijn onvoldoende advertentiegegevens gevonden.')}catch(err){s.style.color='#b07818';s.textContent='Automatisch ophalen is door de advertentiesite of uitleesdienst geblokkeerd. Open de advertentie, kopieer de tekst en plak die in het tekstvak hieronder.';b.disabled=false;b.textContent='Advertentie automatisch uitlezen';return}}}catch(err){s.style.color='#b54747';s.textContent=err.message;return}}if(!raw){s.textContent='Plak een advertentielink om automatisch te proberen, of plak de advertentietekst hieronder.';b.disabled=false;b.textContent='Advertentie automatisch uitlezen';return}if(!pasted)document.getElementById('adtext').value=raw;const found=extractVehicleData(raw);s.style.color=found.length?'#14845c':'#b07818';s.textContent=found.length?found.length+' voertuiggegevens automatisch herkend. Controleer ze voordat je verdergaat.':'De advertentietekst is opgehaald, maar de gegevens konden niet betrouwbaar worden herkend. Plak eventueel de zichtbare advertentietekst.';b.disabled=false;b.textContent='Advertentie automatisch uitlezen';});
+document.getElementById('parseBtn').addEventListener('click',async()=>{
+ const s=document.getElementById('urlstatus'),b=document.getElementById('parseBtn');
+ const link=document.getElementById('adurl').value.trim(),pasted=document.getElementById('adtext').value.trim();
+ b.disabled=true;b.textContent='Advertentie uitlezen…';s.style.color='#667589';
+ try{
+  let raw=pasted,apiData=null;
+  if(link){
+   const u=new URL(link);if(!isSupportedListingUrl(u))throw new Error('Gebruik een geldige advertentielink van Mobile.de of AutoScout24.');
+   fillVehicleFromUrl(u);
+   if(!raw){
+    s.textContent='De advertentie wordt via AutoImportex opgehaald…';
+    const response=await fetch(AUTOIMPORTEX_API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u.href})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||'De advertentie kon niet worden opgehaald.');
+    apiData=result.vehicle||{};raw=result.text||'';
+   }
+  }
+  const found=raw?extractVehicleData(raw):[];
+  if(apiData){
+   const map={make:'make',model:'model',fuel:'fuel',firstReg:'firstReg',mileage:'mileage',co2:'co2',price:'price'};
+   for(const [key,id] of Object.entries(map)){
+    const value=apiData[key];
+    if(value!==null&&value!==undefined&&value!==''&&document.getElementById(id)){
+     const input=document.getElementById(id);
+     if(!input.value||id==='make'||id==='model'||id==='fuel')input.value=value;
+     if(!found.includes(id))found.push(id);
+    }
+   }
+   if(raw&&!pasted)document.getElementById('adtext').value=raw;
+  }
+  const unique=[...new Set(found)];
+  if(unique.length){
+   s.style.color='#14845c';
+   const labels={make:'merk',model:'model',fuel:'brandstof',firstReg:'eerste toelating',mileage:'kilometerstand',co2:'CO₂-uitstoot',price:'prijs'};
+   s.textContent='Herkenning gelukt: '+unique.map(x=>labels[x]||x).join(', ')+'. Controleer de ingevulde gegevens.';
+  }else{
+   s.style.color='#b07818';s.textContent='De advertentie is bereikt, maar bevatte geen betrouwbaar herkenbare voertuiggegevens. Vul ontbrekende gegevens handmatig aan.';
+  }
+ }catch(err){
+  s.style.color='#b54747';s.textContent=err.message+' Je kunt ook de advertentietekst kopiëren en hieronder plakken.';
+ }finally{b.disabled=false;b.textContent='Advertentie automatisch uitlezen'}
+});
 document.getElementById('calcForm').addEventListener('submit',e=>{e.preventDefault();const vals={};for(const id of ids){vals[id]=Number(document.getElementById(id).value)||0}if(vals.price<=0){alert('Vul een geldige aankoopprijs in.');return}if(document.getElementById('bpm').value===''){alert('Vul een BPM-schatting in. Voor een betrouwbare totaalprijs is dit bedrag nodig.');return}const labels=[['Aankoopprijs',vals.price],['BPM (door jou ingevuld)',vals.bpm],['RDW / registratie',vals.rdw],['Recyclingbijdrage',vals.recycling],['Kentekenplaten',vals.plates],['Exportplaten + verzekering',vals.export],['Transport',vals.transport],['Importbegeleiding',vals.service],['Overige kosten',vals.other]];document.getElementById('costLines').innerHTML=labels.map(([n,v])=>'<div class="costline"><span>'+n+'</span><b>'+euro(v)+'</b></div>').join('');const total=Object.values(vals).reduce((a,b)=>a+b,0);document.getElementById('grandTotal').textContent=euro(total);const make=document.getElementById('make').value,model=document.getElementById('model').value;document.getElementById('carSummary').textContent=[make,model].filter(Boolean).join(' ')||'Voertuiggegevens niet volledig ingevuld';document.getElementById('results').classList.add('show');document.getElementById('results').scrollIntoView({behavior:'smooth',block:'start'});});
 document.getElementById('leadForm').addEventListener('submit',e=>{e.preventDefault();const name=document.getElementById('leadname').value,email=document.getElementById('leademail').value,phone=document.getElementById('leadphone').value;const lines=['Offerteaanvraag auto-import','Naam: '+name,'E-mail: '+email,'Telefoon: '+phone,'Advertentie: '+document.getElementById('adurl').value,'Auto: '+document.getElementById('make').value+' '+document.getElementById('model').value,'Aankoopprijs: '+euro(document.getElementById('price').value),'BPM ingevoerd: '+euro(document.getElementById('bpm').value),'Geschatte totaalprijs: '+document.getElementById('grandTotal').textContent];location.href='mailto:info@autoimportex.nl?subject='+encodeURIComponent('Offerteaanvraag auto-import')+'&body='+encodeURIComponent(lines.join('\n'));});
 </script>
