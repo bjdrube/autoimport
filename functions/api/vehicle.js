@@ -66,7 +66,7 @@ function toDate(value) {
 function parseListing(html) {
   const text = stripHtml(html);
   const title = stripHtml((html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || getMeta(html, "og:title"));
-  const vehicle = { make: null, model: null, fuel: null, firstReg: null, mileage: null, co2: null, price: null };
+  const vehicle = { make: null, model: null, fuel: null, firstReg: null, mileage: null, co2: null, price: null, power: null, engineCC: null, weight: null, transmission: null };
   for (const node of jsonLdObjects(html)) {
     const type = JSON.stringify(node["@type"] || "");
     if (/Vehicle|Car|Product/i.test(type)) {
@@ -97,6 +97,17 @@ function parseListing(html) {
   vehicle.co2 ||= toNumber(find(/(?:CO₂|CO2)[^\d]{0,100}(\d{1,3})\s*g\s*\/?\s*km/i));
   vehicle.firstReg ||= toDate(find(/(?:Erstzulassung|Erstzul\.?|EZ)\s*[:：]?\s*((?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2}|(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2})/i));
   const fuel = find(/\b(Plug.?in.?Hybrid|PHEV|Hybrid|Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Strom|BEV)\b/i);
+  const powerMatch = text.match(/(?:Leistung|Motorleistung|Power)\\s*[:：]?\\s*(\\d{2,4})\\s*(PS|hp|bhp|kW)\\b/i) || text.match(/\\b(\\d{2,4})\\s*(PS|hp|bhp|kW)\\b/i);
+  if (powerMatch) {
+    const rawPower = Number(powerMatch[1]);
+    vehicle.power = /kw/i.test(powerMatch[2]) ? Math.round(rawPower * 1.35962) : rawPower;
+  }
+  const ccMatch = text.match(/(?:Hubraum|Zylinder\\s*inhalt|Engine\\s*capacity)\\s*[:：]?\\s*([0-9. ]{3,})\\s*(?:cm³|cm3|ccm|cc)\\b/i);
+  if (ccMatch) vehicle.engineCC = toNumber(ccMatch[1]);
+  const weightMatch = text.match(/(?:Leergewicht|Masse\\s*des\\s*fahrzeugs|Eigengewicht|Unladen\\s*weight)\\s*[:：]?\\s*([0-9. ]{3,})\\s*kg\\b/i);
+  if (weightMatch) vehicle.weight = toNumber(weightMatch[1]);
+  const transmissionMatch = text.match(/\\b(Automatik|Schaltgetriebe|Manuell|Automatic|Manual|Doppelkupplungsgetriebe|DSG|DCT|CVT)\\b/i);
+  if (transmissionMatch) vehicle.transmission = /automatik|automatic|dsg|dct|cvt|doppelkupplung/i.test(transmissionMatch[1]) ? "Automaat" : "Handgeschakeld";
   if (!vehicle.fuel && fuel) vehicle.fuel = /diesel/i.test(fuel) ? "diesel" : /hybrid|phev/i.test(fuel) ? "hybride" : /elektro|electric|strom|bev/i.test(fuel) ? "elektrisch" : "benzine";
   if (vehicle.make && typeof vehicle.make === "object") vehicle.make = vehicle.make.name || null;
   if (vehicle.model && typeof vehicle.model === "object") vehicle.model = String(vehicle.model);
