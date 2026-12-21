@@ -33,9 +33,9 @@ export async function onRequestPost({ request }) {
     const body = await request.json();
     const make = clean(body.make);
     const model = clean(body.model);
-    const year = Number(body.year);
-    if (!make || !model || !Number.isInteger(year) || year < 1980 || year > new Date().getFullYear() + 1) {
-      return json({ error: "Merk, model en een geldig bouwjaar zijn nodig voor de RDW-vergelijking." }, 400);
+    const year = body.year == null || body.year === "" ? null : Number(body.year);
+    if (!make || !model || (year !== null && (!Number.isInteger(year) || year < 1980 || year > new Date().getFullYear() + 1))) {
+      return json({ error: "Merk en model zijn nodig; bouwjaar is optioneel voor de RDW-vergelijking." }, 400);
     }
     const searchModel = baseModel(model);
     const compact = norm(searchModel);
@@ -45,10 +45,9 @@ export async function onRequestPost({ request }) {
     const makeValue = normalizeMake(make);
     const conditions = [
       "upper(merk) = '" + escapeSoql(makeValue) + "'",
-      ...useful.map(token => "upper(handelsbenaming) like '%" + escapeSoql(token.toUpperCase()) + "%'"),
-      "datum_eerste_toelating >= '" + (year - 1) + "0101'",
-      "datum_eerste_toelating <= '" + (year + 1) + "1231'"
+      ...useful.map(token => "upper(handelsbenaming) like '%" + escapeSoql(token.toUpperCase()) + "%'")
     ];
+    if (year !== null) conditions.push("datum_eerste_toelating >= '" + (year - 1) + "0101'", "datum_eerste_toelating <= '" + (year + 1) + "1231'");
     const select = [
       "kenteken","merk","handelsbenaming","datum_eerste_toelating","datum_eerste_toelating_dt",
       "bruto_bpm","inrichting","aantal_zitplaatsen","aantal_cilinders","cilinderinhoud",
@@ -88,7 +87,7 @@ export async function onRequestPost({ request }) {
       };
     });
     candidates.sort((a,b) => Number(b.modelNaamExact) - Number(a.modelNaamExact) ||
-      Math.abs((a.bouwjaar || year) - year) - Math.abs((b.bouwjaar || year) - year));
+      (year === null ? (b.bouwjaar || 0) - (a.bouwjaar || 0) : Math.abs((a.bouwjaar || year) - year) - Math.abs((b.bouwjaar || year) - year)));
     return json({
       source: "RDW Open Data – Gekentekende voertuigen",
       sourceUrl: "https://opendata.rdw.nl/resource/m9d7-ebf2.json",
@@ -96,7 +95,7 @@ export async function onRequestPost({ request }) {
       candidateCount: candidates.length,
       candidates: candidates.slice(0, 10),
       note: candidates.length
-        ? "Dit zijn Nederlandse referentievoertuigen met een vergelijkbare merk-/handelsbenaming en eerste toelating rond het opgegeven jaar. Een overeenkomst op modelnaam bewijst niet dat motor, hybride aandrijving, carrosserie, uitvoering of typegoedkeuring gelijk is. Gebruik een kandidaat pas als de typegoedkeuringsnummers en variant-/uitvoeringscodes overeenkomen."
+        ? (year === null ? "Dit zijn Nederlandse referentievoertuigen met een vergelijkbare merk-/handelsbenaming. Omdat het bouwjaar ontbreekt, kunnen bouwjaren en uitvoeringen uiteenlopen. Een overeenkomst op modelnaam bewijst niet dat motor, hybride aandrijving, carrosserie, uitvoering of typegoedkeuring gelijk is. Gebruik een kandidaat pas als typegoedkeuringsnummer en variant-/uitvoeringscodes overeenkomen." : "Dit zijn Nederlandse referentievoertuigen met een vergelijkbare merk-/handelsbenaming en eerste toelating rond het opgegeven jaar. Een overeenkomst op modelnaam bewijst niet dat motor, hybride aandrijving, carrosserie, uitvoering of typegoedkeuring gelijk is. Gebruik een kandidaat pas als de typegoedkeuringsnummers en variant-/uitvoeringscodes overeenkomen.")
         : "Geen Nederlandse referentievoertuigen gevonden met deze zoektermen en bouwjaar. Dit betekent niet dat het model niet in Nederland voorkomt."
     });
   } catch (error) {
