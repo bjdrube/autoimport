@@ -1,4 +1,4 @@
-const RDW = "https://opendata.rdw.nl/resource/x5v3-sewk.json";
+const RDW = "https://opendata.rdw.nl/resource/m9d7-ebf2.json";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -9,14 +9,23 @@ function json(data, status = 200) {
 function clean(value, max = 120) {
   return String(value || "").replace(/[<>]/g, "").replace(/\\s+/g, " ").trim().slice(0, max);
 }
-function normalize(value) {
+function norm(value) {
   return String(value || "").toLowerCase().normalize("NFD")
     .replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]/g, "");
 }
-function modelSearchTerm(model) {
-  let value = clean(model, 120);
-  // Trim common body style and trim names; keep the engine/model designation.
-  value = value.replace(/\\b(t[- ]?modell|estate|touring|avantgarde|amg line|amg|avantgarde|exclusive|limousine|kombi|sedan)\\b.*$/i, "").trim();
+function escapeSoql(value) {
+  return String(value).replace(/'/g, "''");
+}
+function normalizeMake(make) {
+  const value = norm(make);
+  if (value.includes("mercedes")) return "MERCEDES-BENZ";
+  if (value === "vw" || value.includes("volkswagen")) return "VOLKSWAGEN";
+  if (value.includes("skoda")) return "SKODA";
+  return clean(make).toUpperCase();
+}
+function baseModel(model) {
+  let value = clean(model);
+  value = value.replace(/\\b(t[- ]?modell|estate|touring|avantgarde|amg line|amg|exclusive|limousine|kombi|sedan|panoramadach|ahk|ccs)\\b.*$/i, "").trim();
   return value;
 }
 export async function onRequestPost({ request }) {
@@ -26,47 +35,71 @@ export async function onRequestPost({ request }) {
     const model = clean(body.model);
     const year = Number(body.year);
     if (!make || !model || !Number.isInteger(year) || year < 1980 || year > new Date().getFullYear() + 1) {
-      return json({ error: "Merk, model en een geldig bouwjaar zijn nodig voor de RDW-controle." }, 400);
+      return json({ error: "Merk, model en een geldig bouwjaar zijn nodig voor de RDW-vergelijking." }, 400);
     }
-    const searchTerm = modelSearchTerm(model);
-    const tokens = searchTerm.split(/\\s+/).filter(Boolean).slice(0, 4);
-    if (!tokens.length) return json({ error: "Onvoldoende modelinformatie voor de RDW-controle." }, 400);
-    const clauses = tokens.map(token => "upper(handelsbenamingfabrikant) like '%" + token.toUpperCase().replace(/'/g, "''") + "%'");
-    const url = RDW + "?$select=typegoedkeuringsnummer,codevarianttgk,codeuitvoeringtgk,handelsbenamingfabrikant,typeaanduidingfabrikant&$where=" +
-      encodeURIComponent(clauses.join(" AND ")) + "&$limit=20";
-    const response = await fetch(url, {
-      headers: { "Accept": "application/json" },
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!response.ok) return json({ error: "De RDW-typegoedkeuringsdatabase is tijdelijk niet bereikbaar." }, 502);
+    const searchModel = baseModel(model);
+    const compact = norm(searchModel);
+    const terms = searchModel.match(/[A-Za-z]+|\\d+/g) || [];
+    const useful = terms.filter(t => t.length > 1 || /^\\d+$/.test(t)).slice(0, 3);
+    if (!useful.length) return json({ error: "Het model kon niet voldoende worden herkend voor de RDW-vergelijking." }, 400);
+    const makeValue = normalizeMake(make);
+    const conditions = [
+      "upper(merk) = '" + escapeSoql(makeValue) + "'",
+      ...useful.map(token => "upper(handelsbenaming) like '%" + escapeSoql(token.toUpperCase()) + "%'"),
+      "datum_eerste_toelating >= '" + (year - 1) + "0101'",
+      "datum_eerste_toelating <= '" + (year + 1) + "1231'"
+    ];
+    const select = [
+      "kenteken","merk","handelsbenaming","datum_eerste_toelating","datum_eerste_toelating_dt",
+      "bruto_bpm","inrichting","aantal_zitplaatsen","aantal_cilinders","cilinderinhoud",
+      "massa_ledig_voertuig","massa_rijklaar","toegestane_maximum_massa_voertuig",
+      "catalogusprijs","typegoedkeuringsnummer","variant","uitvoering","maximum_trekken_massa_geremd"
+    ].join(",");
+    const url = RDW + "?$select=" + select + "&$where=" + encodeURIComponent(conditions.join(" AND ")) +
+      "&$order=datum_eerste_toelating DESC&$limit=30";
+    const response = await fetch(url, { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return json({ error: "De RDW-database is tijdelijk niet bereikbaar." }, 502);
     const rows = await response.json();
-    const wanted = normalize(searchTerm);
-    const candidates = (Array.isArray(rows) ? rows : []).map(row => ({
-      tradeName: clean(row.handelsbenamingfabrikant),
-      manufacturerType: clean(row.typeaanduidingfabrikant),
-      approvalNumber: clean(row.typegoedkeuringsnummer),
-      variantCode: clean(row.codevarianttgk),
-      versionCode: clean(row.codeuitvoeringtgk)
-    })).filter(row => row.tradeName || row.manufacturerType);
-    candidates.sort((a, b) => {
-      const as = normalize(a.tradeName), bs = normalize(b.tradeName);
-      return Number(bs === wanted) - Number(as === wanted);
+    const candidates = (Array.isArray(rows) ? rows : []).map(row => {
+      const reg = String(row.datum_eerste_toelating || "");
+      const yearFound = reg.length >= 4 ? Number(reg.slice(0,4)) : null;
+      const name = clean(row.handelsbenaming);
+      const modelExact = norm(name) === compact || (compact.length > 2 && norm(name).includes(compact));
+      return {
+        kenteken: clean(row.kenteken),
+        merk: clean(row.merk),
+        handelsbenaming: name,
+        eersteToelating: row.datum_eerste_toelating_dt || reg || null,
+        bouwjaar: yearFound,
+        inrichting: clean(row.inrichting),
+        aantalZitplaatsen: row.aantal_zitplaatsen || null,
+        aantalCilinders: row.aantal_cilinders || null,
+        cilinderinhoud: row.cilinderinhoud || null,
+        massaLedigVoertuig: row.massa_ledig_voertuig || null,
+        massaRijklaar: row.massa_rijklaar || null,
+        maximumMassa: row.toegestane_maximum_massa_voertuig || null,
+        brutoBpm: row.bruto_bpm || null,
+        catalogusprijs: row.catalogusprijs || null,
+        trekgewichtGeremd: row.maximum_trekken_massa_geremd || null,
+        typegoedkeuringsnummer: clean(row.typegoedkeuringsnummer),
+        variant: clean(row.variant),
+        uitvoering: clean(row.uitvoering),
+        modelNaamExact: modelExact
+      };
     });
+    candidates.sort((a,b) => Number(b.modelNaamExact) - Number(a.modelNaamExact) ||
+      Math.abs((a.bouwjaar || year) - year) - Math.abs((b.bouwjaar || year) - year));
     return json({
-      source: "RDW Europese typegoedkeuringen – TGK Handelsbenaming Fabrikant",
-      sourceUrl: "https://opendata.rdw.nl/Typegoedkeuring/Open-Data-RDW-TGK-Handelsbenaming-Fabrikant/x5v3-sewk",
-      year,
-      make,
-      requestedModel: model,
-      searchTerm,
+      source: "RDW Open Data – Gekentekende voertuigen",
+      sourceUrl: "https://opendata.rdw.nl/resource/m9d7-ebf2.json",
+      make, requestedModel: model, searchModel, year,
       candidateCount: candidates.length,
-      candidates: candidates.slice(0, 12),
-      exactModelMatch: candidates.some(row => normalize(row.tradeName) === wanted),
+      candidates: candidates.slice(0, 10),
       note: candidates.length
-        ? "De RDW heeft mogelijke Europese typegoedkeuringsvarianten gevonden. Dit zijn kandidaten, geen bevestigde match met deze occasion. Voor het automatisch overnemen van CO2, massa en motorwaarden is het exacte type/variant/version-nummer van het CVO of de voertuigdocumenten nodig."
-        : "Geen overeenkomst gevonden op de handelsbenaming. Dit sluit het bestaan van het voertuig niet uit; de advertentienaam kan afwijken van de naam in de typegoedkeuring."
+        ? "Dit zijn Nederlandse referentievoertuigen met een vergelijkbare merk-/handelsbenaming en eerste toelating rond het opgegeven jaar. Een overeenkomst op modelnaam bewijst niet dat motor, hybride aandrijving, carrosserie, uitvoering of typegoedkeuring gelijk is. Gebruik een kandidaat pas als de typegoedkeuringsnummers en variant-/uitvoeringscodes overeenkomen."
+        : "Geen Nederlandse referentievoertuigen gevonden met deze zoektermen en bouwjaar. Dit betekent niet dat het model niet in Nederland voorkomt."
     });
   } catch (error) {
-    return json({ error: error.name === "TimeoutError" ? "De RDW-database reageerde niet op tijd." : "De RDW-controle kon niet worden uitgevoerd." }, 502);
+    return json({ error: error.name === "TimeoutError" ? "De RDW-database reageerde niet op tijd." : "De RDW-vergelijking kon niet worden uitgevoerd." }, 502);
   }
 }
