@@ -134,9 +134,9 @@ document.getElementById('parseBtn').addEventListener('click',async()=>{
   // Cross-check make/model/year against a public vehicle database; never guess variant-specific values.
   const firstDate=document.getElementById('firstReg').value;
   const makeValue=document.getElementById('make').value.trim(), modelValue=document.getElementById('model').value.trim();
-  if(firstDate&&makeValue&&modelValue){
-   const year=Number(firstDate.slice(0,4));
-   document.getElementById('modelstatus').textContent='Model en bouwjaar worden vergeleken met Nederlandse voertuigen in het RDW-kentekenregister…';
+  if(makeValue&&modelValue){
+   const year=firstDate?Number(firstDate.slice(0,4)):null;
+   document.getElementById('modelstatus').textContent='Modelnaam wordt opgezocht bij Nederlandse voertuigen in het RDW-kentekenregister…';
    try{
     const check=await fetch('/api/model-info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({make:makeValue,model:modelValue,year})});
     const info=await check.json();
