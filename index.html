@@ -27,6 +27,7 @@ main{padding:0 0 75px}.calculator{margin-top:-38px;position:relative;background:
 <div class="field"><label for="make">Merk</label><input id="make" placeholder="Bijv. BMW"></div>
 <div class="field"><label for="model">Model / uitvoering</label><input id="model" placeholder="Bijv. 330i M Sport"></div>
 <div class="field"><label for="fuel">Brandstof</label><select id="fuel"><option value="benzine">Benzine</option><option value="diesel">Diesel</option><option value="hybride">Hybride / plug-in hybride</option><option value="elektrisch">Volledig elektrisch</option><option value="overig">Overig</option></select></div>
+<div class="field"><label for="buildYear">Bouwjaar</label><input id="buildYear" type="number" min="1980" max="2027" placeholder="Bijv. 2022"><small>Vul het bouwjaar in voor een gerichtere RDW-match.</small></div>
 <div class="field"><label for="firstReg">Datum eerste toelating</label><input id="firstReg" type="date"></div>
 <div class="field"><label for="mileage">Kilometerstand</label><input id="mileage" type="number" min="0" placeholder="Bijv. 65000"></div>
 <div class="field"><label for="co2">CO₂-uitstoot (g/km)</label><input id="co2" type="number" min="0" placeholder="Zie kentekenbewijs / COC"><small>Gecombineerde WLTP-uitstoot indien van toepassing.</small></div>
@@ -85,7 +86,7 @@ let tr=t.match(/\b(automatik|schaltgetriebe|manuell|automatic|manual|dsg|dct|cvt
 // First registration: supports MM/YYYY, MM.YYYY, and DD.MM.YYYY formats.
 let dateText=valueAfter(/(?:erstzulassung|erst\.?\s*zulassung|zulassung|first\s*registration|registration|ez\b)/i,/((?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2}|(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2})/i,2);
 if(!dateText){const m=t.match(/(?:erstzulassung|erst\.?\s*zulassung|zulassung)[^\n]{0,45}?((?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2})/i);if(m)dateText=m[1]}
-if(dateText){let d;if(/^\d{1,2}[./-]\d{1,2}[./-]\d{4}$/.test(dateText)){const a=dateText.split(/[./-]/);d=new Date(Number(a[2]),Number(a[1])-1,Number(a[0]))}else{const a=dateText.split(/[./-]/);d=new Date(Number(a[1]),Number(a[0])-1,1)}if(!Number.isNaN(d.getTime()))set('firstReg',d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))}
+if(dateText){let d;if(/^\d{1,2}[./-]\d{1,2}[./-]\d{4}$/.test(dateText)){const a=dateText.split(/[./-]/);d=new Date(Number(a[2]),Number(a[1])-1,Number(a[0]))}else{const a=dateText.split(/[./-]/);d=new Date(Number(a[1]),Number(a[0])-1,1)}if(!Number.isNaN(d.getTime())){set('firstReg',d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));set('buildYear',d.getFullYear())}}
 // Fuel type
 const fuel=t.match(/\b(plug.?in.?hybrid|phev|hybrid|diesel|benzin|benz(i|ine)|petrol|gasoline|elektro|electric|strom|bev)\b/i);
 if(fuel){const v=fuel[0].toLowerCase();set('fuel',/diesel/.test(v)?'diesel':/hybrid|phev/.test(v)?'hybride':/elektro|electric|strom|bev/.test(v)?'elektrisch':'benzine')}
@@ -109,8 +110,7 @@ document.getElementById('parseBtn').addEventListener('click',async()=>{
     s.textContent='De advertentie wordt via AutoImportex opgehaald…';
     const response=await fetch(AUTOIMPORTEX_API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u.href})});
     const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||'De advertentie kon niet worden opgehaald.');
-    apiData=result.vehicle||{};raw=result.text||'';
+    if(!response.ok){s.textContent='Advertentie niet automatisch uitleesbaar; model en bouwjaar worden wel via RDW gecontroleerd.';}else{apiData=result.vehicle||{};raw=result.text||'';}
    }
   }
   const found=raw?extractVehicleData(raw):[];
@@ -126,6 +126,9 @@ document.getElementById('parseBtn').addEventListener('click',async()=>{
    }
    if(raw&&!pasted)document.getElementById('adtext').value=raw;
   }
+  const buildYearInput=document.getElementById('buildYear');
+  if(!buildYearInput.value&&document.getElementById('firstReg').value)buildYearInput.value=document.getElementById('firstReg').value.slice(0,4);
+  if(document.getElementById('make').value.trim()&&document.getElementById('model').value.trim()){found.push('make','model');if(buildYearInput.value)found.push('buildYear')}
   const unique=[...new Set(found)];
   if(unique.length){
    s.style.color='#14845c';
@@ -135,7 +138,7 @@ document.getElementById('parseBtn').addEventListener('click',async()=>{
   const firstDate=document.getElementById('firstReg').value;
   const makeValue=document.getElementById('make').value.trim(), modelValue=document.getElementById('model').value.trim();
   if(makeValue&&modelValue){
-   const year=firstDate?Number(firstDate.slice(0,4)):null;
+   const year=buildYearInput.value?Number(buildYearInput.value):(firstDate?Number(firstDate.slice(0,4)):null);
    document.getElementById('modelstatus').textContent='Modelnaam wordt opgezocht bij Nederlandse voertuigen in het RDW-kentekenregister…';
    try{
     const check=await fetch('/api/model-info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({make:makeValue,model:modelValue,year})});
@@ -144,7 +147,16 @@ document.getElementById('parseBtn').addEventListener('click',async()=>{
     if(check.ok){
      const matches=(info.candidates||[]).slice(0,5).map(x=>x.kenteken+' · '+x.handelsbenaming+' · '+(x.bouwjaar||'bouwjaar onbekend')+' · '+(x.cilinderinhoud?x.cilinderinhoud+' cc':'cilinderinhoud n.b.')+' · '+(x.massaLedigVoertuig?x.massaLedigVoertuig+' kg':'gewicht n.b.'));
      if(info.candidateCount>0){
-      box.textContent='Vergelijkbare Nederlandse RDW-voertuigen ('+info.candidateCount+'): '+matches.join(' | ')+'. '+info.note;
+      const best=info.candidates&&info.candidates[0];
+      if(best){
+       // Populate only technical values that RDW actually provides; keep existing/manual values intact.
+       const putIfEmpty=(id,value)=>{const el=document.getElementById(id);if(el&&(!el.value||el.value==='0')&&value!==null&&value!==undefined&&value!=='')el.value=value};
+       putIfEmpty('engineCC',best.cilinderinhoud);
+       putIfEmpty('weight',best.massaLedigVoertuig);
+       if(best.bouwjaar)putIfEmpty('buildYear',best.bouwjaar);
+       if(best.eersteToelating&&/^\\d{4}-\\d{2}-\\d{2}/.test(best.eersteToelating))putIfEmpty('firstReg',best.eersteToelating.slice(0,10));
+      }
+      box.textContent='Voorlopige RDW-referentie gevonden ('+info.candidateCount+'). Waar beschikbaar zijn cilinderinhoud en leeggewicht ingevuld op basis van de best passende Nederlandse registratie. Controleer dit altijd: '+matches.join(' | ')+'. '+info.note;
       box.style.color='#8b5a00';
      }else{
       box.textContent='Geen vergelijkbaar Nederlands RDW-voertuig gevonden. '+info.note;
